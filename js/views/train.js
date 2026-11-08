@@ -1,7 +1,7 @@
 // Teil 2: Training aufzeichnen
 
 import { state, save, flush, uid, plan, activePlan, exercise, muscleName } from '../store.js';
-import { esc, icon, numInput, parseNum, fmtNum, fmtKg, fmtInt, fmtDate, fmtDateLong, fmtMin, relDays, sheet, confirmSheet, toast } from '../ui.js';
+import { esc, icon, numInput, parseNum, fmtNum, fmtKg, fmtInt, fmtDate, fmtDateLong, fmtMin, relDays, sheet, confirmSheet, toast, spring, animateScroll } from '../ui.js';
 import { recommend, history, personalRecords, workoutStats, sessionStats } from '../logic.js';
 import { pickExercise } from '../picker.js';
 import { touch, sync, cancel, lastActivity, idleMs, pushSupported, pushEnabled, isStandalone, enablePush, REMIND_MIN, END_MIN, isOldHome, NEW_HOME } from '../reminder.js';
@@ -164,26 +164,69 @@ function entriesHtml(a) {
   const list = a.entries.map((en, i) => ({ en, i }));
   const open = list.filter((x) => !isComplete(x.en));
   const done = list.filter((x) => isComplete(x.en));
-  return `${open.map((x) => entryCard(x.en, x.i)).join('')}
-    ${!open.length ? `<div class="card hints"><div class="hint ok">${icon.check}<span>Alle Übungen erledigt. Tippe oben auf Beenden.</span></div></div>` : ''}
-    ${done.length ? `<h2 class="section done-head">Erledigt <span>${done.length}</span></h2>${done.map((x) => entryCard(x.en, x.i)).join('')}` : ''}`;
+  return `<div class="entries" data-list="open">${open.map((x) => entryCard(x.en, x.i)).join('')}</div>
+    <div class="card hints all-done"${open.length ? ' hidden' : ''}><div class="hint ok">${icon.check}<span>Alle Übungen erledigt. Tippe oben auf Beenden.</span></div></div>
+    <div class="entries" data-list="done"${done.length ? '' : ' hidden'}><h2 class="section done-head">Erledigt <span data-done-count>${done.length}</span></h2>${done.map((x) => entryCard(x.en, x.i)).join('')}</div>`;
 }
 
-// Neu sortieren mit Gleitanimation, danach zur ersten offenen Übung
-function reorder() {
-  const before = new Map([...document.querySelectorAll('.entry')].map((n) => [n.dataset.entry, n.getBoundingClientRect().top]));
-  render();
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Ziel vor der Animation messen, sonst verfälscht die Verschiebung die Position
-  const first = document.querySelector('.entry:not(.complete)');
-  const target = first ? Math.max(0, first.getBoundingClientRect().top + scrollY - 140) : null;
-  document.querySelectorAll('.entry').forEach((n) => {
-    const top = before.get(n.dataset.entry);
-    if (top == null || reduce) return;
-    const dy = top - n.getBoundingClientRect().top;
-    if (Math.abs(dy) > 1) n.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-  });
-  if (target != null) setTimeout(() => scrollTo({ top: target, behavior: reduce ? 'auto' : 'smooth' }), 120);
+// Übung zwischen offen und erledigt verschieben, ohne die Liste neu aufzubauen:
+// Karte klappt mit einer Feder zusammen, die folgenden gleiten nach, am Ziel klappt sie wieder auf.
+const moving = new Set();
+const moveTimers = new Map();
+
+async function moveEntry(card, toDone) {
+  const idx = Number(card.dataset.entry);
+  if (moving.has(idx)) return;
+  moving.add(idx);
+  const openList = document.querySelector('[data-list="open"]');
+  const doneList = document.querySelector('[data-list="done"]');
+  const hint = document.querySelector('.all-done');
+  const place = () => {
+    const target = toDone ? doneList : openList;
+    const next = [...target.querySelectorAll('.entry')].find((n) => Number(n.dataset.entry) > idx);
+    target.insertBefore(card, next ?? null);
+    const count = doneList.querySelectorAll('.entry').length;
+    doneList.querySelector('[data-done-count]').textContent = count;
+    doneList.hidden = !count;
+    hint.hidden = !!openList.querySelector('.entry');
+  };
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    place();
+    moving.delete(idx);
+    return;
+  }
+
+  const out = spring({ response: 0.5, damping: 1 });
+  const cs = getComputedStyle(card);
+  const height = card.offsetHeight;
+  const shape = (opacity) => ({ height: `${height}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginBottom: cs.marginBottom, opacity, transform: 'scale(1)' });
+  const gone = { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginBottom: '0px', opacity: 0, transform: 'scale(0.94)' };
+  const from = shape(cs.opacity);
+  card.style.overflow = 'hidden';
+
+  // Steht die Karte schon halb unter der Leiste, gleitet die Ansicht mit,
+  // damit die nächste Übung genau unter der Uhr ankommt
+  const bar = (document.querySelector('.live-bar')?.getBoundingClientRect().bottom ?? 0) + 12;
+  const top = card.getBoundingClientRect().top;
+  if (toDone && top < bar) animateScroll(scrollY + top - bar, out);
+
+  const collapse = card.animate([from, gone], { duration: out.duration, easing: out.easing, fill: 'forwards' });
+  await collapse.finished.catch(() => {});
+  place();
+
+  const back = spring({ response: 0.55, damping: 0.82 });
+  const expand = card.animate([gone, shape(toDone ? 0.72 : 1)], { duration: back.duration, easing: back.easing });
+  collapse.cancel();
+  if (toDone && !hint.hidden) hint.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: back.duration, easing: back.easing });
+  // Wieder geöffnete Übung oben in Sicht holen
+  if (!toDone) {
+    const t = card.getBoundingClientRect().top;
+    if (t < bar || t > innerHeight - 160) animateScroll(scrollY + t - bar, back);
+  }
+  await expand.finished.catch(() => {});
+  card.style.overflow = '';
+  moving.delete(idx);
 }
 
 function updateProgress() {
@@ -398,8 +441,6 @@ export function checkIdle() {
   }
 }
 
-let reorderTimer = null;
-
 export const actions = {
   async moveExport() {
     if (await exportData()) toast('Sicherung erstellt');
@@ -435,12 +476,23 @@ export const actions = {
     s.done = !s.done;
     touch();
     row.classList.toggle('done', s.done);
+    if (s.done) {
+      t.classList.add('pop');
+      t.addEventListener('animationend', () => t.classList.remove('pop'), { once: true });
+    }
     t.closest('.entry').classList.toggle('complete', isComplete(en));
     updateProgress();
-    // Übung komplett oder wieder offen: neu sortieren
+    // Übung komplett oder wieder offen: kurz stehen lassen, dann weich umsortieren
     if (wasComplete !== isComplete(en)) {
-      clearTimeout(reorderTimer);
-      reorderTimer = setTimeout(reorder, 550);
+      const idx = Number(t.dataset.e);
+      clearTimeout(moveTimers.get(idx));
+      moveTimers.set(idx, setTimeout(() => {
+        const card = document.querySelector(`.entry[data-entry="${idx}"]`);
+        const current = state.active?.entries[idx];
+        if (!card || !current) return;
+        const inDone = !!card.closest('[data-list="done"]');
+        if (isComplete(current) !== inDone) moveEntry(card, !inDone);
+      }, 650));
     }
   },
   addSet(t) {

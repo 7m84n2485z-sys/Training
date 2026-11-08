@@ -145,3 +145,32 @@ export function toast(text) {
 // Einheitliches Zahlenfeld mit Dezimalkomma
 export const numInput = (attrs, value, { decimal = true, label = '' } = {}) =>
   `<input class="num" type="text" inputmode="${decimal ? 'decimal' : 'numeric'}" enterkeyhint="done" autocomplete="off" value="${esc(fmtNum(value))}" aria-label="${esc(label)}" ${attrs}>`;
+
+// Federkurve wie bei iOS. response: Dauer einer Schwingung in Sekunden, damping: 1 = ohne Nachschwingen
+export function spring({ response = 0.5, damping = 1 } = {}) {
+  const w = (2 * Math.PI) / response;
+  const wd = w * Math.sqrt(Math.max(0, 1 - damping * damping));
+  const f = damping < 1
+    ? (t) => 1 - Math.exp(-damping * w * t) * (Math.cos(wd * t) + ((damping * w) / wd) * Math.sin(wd * t))
+    : (t) => 1 - Math.exp(-w * t) * (1 + w * t);
+  let dur = 0.05;
+  for (let t = 0; t < 3; t += 0.005) if (Math.abs(1 - f(t)) > 0.002) dur = t + 0.005;
+  const ease = (p) => (p >= 1 ? 1 : f(p * dur));
+  const linear = CSS.supports?.('transition-timing-function', 'linear(0, 1)');
+  const points = Array.from({ length: 41 }, (_, i) => +ease(i / 40).toFixed(4));
+  return { duration: Math.round(dur * 1000), easing: linear ? `linear(${points.join(', ')})` : 'cubic-bezier(0.32, 0.72, 0, 1)', ease };
+}
+
+// Scrollen mit derselben Federkurve, damit Inhalt und Ansicht in einem Zug gleiten
+export function animateScroll(to, { duration, ease }) {
+  const from = scrollY;
+  const d = Math.max(0, to) - from;
+  if (Math.abs(d) < 1) return;
+  const t0 = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / duration);
+    scrollTo(0, from + d * ease(p));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}

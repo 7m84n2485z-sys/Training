@@ -1,6 +1,6 @@
 // Offline Betrieb: App Dateien liegen im Cache, Updates kommen im Hintergrund
 
-const CACHE = 'training-v2';
+const CACHE = 'training-v3';
 const FILES = [
   './',
   'index.html',
