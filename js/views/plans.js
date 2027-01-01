@@ -1,10 +1,12 @@
 // Teil 1: Trainingspläne
 
 import { state, save, uid, plan, exercise, muscleName, MUSCLES } from '../store.js';
-import { esc, icon, numInput, parseNum, fmtKg, confirmSheet, toast } from '../ui.js';
+import { esc, icon, numInput, parseNum, fmtKg, confirmSheet, toast, sheet } from '../ui.js';
 import { planVolume, volumeHints, itemHints, history } from '../logic.js';
 import { rangeBars } from '../charts.js';
 import { pickExercise, editExercise } from '../picker.js';
+import { proposals, acceptProposal, rejectProposal } from '../claude.js';
+import { openInfo, infoButton } from '../info.js';
 import { go, render, back } from '../app.js';
 
 const dayOf = (p, dayId) => p?.days.find((d) => d.id === dayId);
@@ -29,11 +31,61 @@ function volumeSection(p) {
     <p class="footnote">Nebenmuskeln zählen halb, z. B. der Trizeps bei der Brustpresse. Die Richtwerte (etwa 10 bis 20 Sätze pro Woche) stammen aus Übersichtsstudien zum Muskelaufbau.</p>`;
 }
 
+// Planvorschläge von Claude, werden nach jedem Abgleich einzeln aktualisiert
+function proposalsHtml() {
+  return proposals().map((p) => {
+    const n = p.plan.days.reduce((s, d) => s + d.items.length, 0);
+    return `<div class="card welcome proposal">
+      <div class="row-title">${icon.spark} Vorschlag von Claude</div>
+      <p class="muted">${esc(p.plan.name)} · ${p.plan.days.length} ${p.plan.days.length === 1 ? 'Trainingstag' : 'Trainingstage'} · ${n} Übungen</p>
+      <button class="btn btn-tinted wide" data-act="openProposal" data-id="${esc(p.id)}">Ansehen</button>
+    </div>`;
+  }).join('');
+}
+
+export function updateProposals() {
+  const box = document.querySelector('[data-proposals]');
+  if (box) box.innerHTML = proposalsHtml();
+}
+
+function proposalSheet(id) {
+  const p = proposals().find((x) => x.id === id);
+  if (!p) return updateProposals();
+  sheet(
+    `<div class="sheet-head"><button class="btn-text" data-close>Schließen</button><h3>Vorschlag</h3><span class="sheet-head-gap"></span></div>
+     <h2 class="section first">${esc(p.plan.name)}</h2>
+     ${p.plan.note ? `<p class="subtitle proposal-note">${esc(p.plan.note)}</p>` : ''}
+     ${p.plan.days.map((d) => `<h4 class="sheet-label">${esc(d.name)} · ${d.perWeek}× pro Woche</h4>
+       <div class="group">${d.items.map((i) => `<div class="row static"><div class="row-main"><div>${esc(exercise(i.exerciseId)?.name ?? 'Unbekannte Übung, wird ausgelassen')}</div>
+         <div class="row-sub">${i.sets} × ${i.repMin} bis ${i.repMax} Wdh. · ${i.weight != null ? fmtKg(i.weight) : history(i.exerciseId).length ? 'letztes Gewicht' : 'Gewicht noch offen'}</div></div></div>`).join('')}</div>`).join('')}
+     <p class="footnote">Beim Annehmen entsteht ein zusätzlicher Plan. Deine bisherigen Pläne bleiben unverändert.</p>
+     <button class="btn btn-primary wide" data-accept>Annehmen</button>
+     <button class="btn btn-plain danger wide" data-reject>Ablehnen</button>`,
+    {
+      tall: true,
+      onMount: (el, close) => {
+        el.querySelector('[data-accept]').addEventListener('click', () => {
+          close();
+          const plan = acceptProposal(id);
+          if (!plan) return;
+          toast('Plan übernommen');
+          go('plan', { planId: plan.id });
+        });
+        el.querySelector('[data-reject]').addEventListener('click', () => {
+          close();
+          rejectProposal(id);
+        });
+      },
+    },
+  );
+}
+
 export const views = {
   plans() {
     return {
       title: 'Pläne',
       html: `
+        <div data-proposals>${proposalsHtml()}</div>
         <div class="group">
           ${state.plans
             .map(
@@ -117,6 +169,7 @@ function itemCard(p, d, it, i) {
         <div class="row-sub">${muscleName(ex?.muscle)} · Schritt ${fmtKg(ex?.step ?? 2.5)} ${icon.edit}</div>
       </button>
       <div class="item-tools">
+        ${infoButton(it.exerciseId)}
         <button class="icon-btn" data-act="moveItem" data-plan="${p.id}" data-day="${d.id}" data-id="${it.id}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="nach oben">${icon.up}</button>
         <button class="icon-btn" data-act="moveItem" data-plan="${p.id}" data-day="${d.id}" data-id="${it.id}" data-d="1" ${i === d.items.length - 1 ? 'disabled' : ''} aria-label="nach unten">${icon.down}</button>
         <button class="icon-btn danger" data-act="removeItem" data-plan="${p.id}" data-day="${d.id}" data-id="${it.id}" aria-label="entfernen">${icon.trash}</button>
@@ -133,6 +186,8 @@ function itemCard(p, d, it, i) {
 }
 
 export const actions = {
+  openProposal: (t) => proposalSheet(t.dataset.id),
+  exerciseInfo: (t) => openInfo(t.dataset.ex),
   openPlan: (t) => go('plan', { planId: t.dataset.id }),
   openDay: (t) => go('day', { planId: t.dataset.plan, dayId: t.dataset.id }),
   newPlan() {

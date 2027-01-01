@@ -59,11 +59,119 @@ const DEFAULT_EXERCISES = [
   ['kabelcrunch', 'Kabelcrunch', 'bauch', []],
   ['hyperextension', 'Hyperextension', 'unterer_ruecken', ['beine']],
   ['rueckenstrecker', 'Rückenstrecker Maschine', 'unterer_ruecken', []],
+  ['schraegbrustpresse', 'Schrägbrustpresse Maschine', 'brust', ['schultern', 'trizeps']],
+  ['latzug_eng', 'Latzug enger Griff', 'ruecken', ['bizeps']],
+  ['schulterdruecken_kh', 'Schulterdrücken Kurzhantel', 'schultern', ['trizeps']],
+  ['seitheben_kabel', 'Seitheben Kabel', 'schultern', []],
+  ['hackenschmidt', 'Hackenschmidt Kniebeuge', 'beine', []],
+  ['multipresse_kniebeuge', 'Multipresse Kniebeuge', 'beine', []],
+  ['beinbeuger_liegend', 'Beinbeuger liegend', 'beine', []],
+  ['gesaessmaschine', 'Gesäßmaschine', 'beine', []],
+  ['wadenheben_sitzend', 'Wadenheben sitzend', 'waden', []],
+  ['rumpfrotation', 'Rumpfrotation Maschine', 'bauch', []],
 ];
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 const toExercise = ([id, name, muscle, secondary]) => ({ id, name, muscle, secondary, step: 2.5, custom: false });
+
+export const defaultExercises = DEFAULT_EXERCISES.map(toExercise);
+
+// Neue Übungen der App in vorhandene Daten nachtragen. Gleichnamige eigene Übungen bleiben allein stehen.
+function addMissing(data) {
+  if (!Array.isArray(data.exercises)) data.exercises = [];
+  const ids = new Set(data.exercises.map((e) => e.id));
+  const names = new Set(data.exercises.map((e) => String(e.name).trim().toLowerCase()));
+  for (const e of defaultExercises) {
+    if (!ids.has(e.id) && !names.has(e.name.toLowerCase())) data.exercises.push({ ...e, secondary: [...e.secondary] });
+  }
+}
+
+// Eigene Übungen, die es auch vorgefertigt gibt: [alte Kennung, ursprünglicher Name, neue Kennung]
+const DUPLICATES = [
+  ['u_pulldown', 'pulldown', 'latzug'],
+  ['u_fly', 'fly', 'butterfly'],
+  ['u_rudern', 'rudern', 'rudern_maschine'],
+  ['u_abdominal', 'abdominal', 'bauchmaschine'],
+  ['u_hyper', 'hyper extension', 'hyperextension'],
+  ['u_bizeps', 'bizeps', 'bizepscurl_maschine'],
+  ['u_trizeps', 'trizeps', 'trizeps_maschine'],
+];
+
+const clash = (list, to) => list.some((x) => x.exerciseId === to);
+
+// Einträge umhängen. Stehen danach zwei Einträge derselben Übung in einer Liste, führt join sie zusammen.
+function rename(list, from, to, join) {
+  if (!Array.isArray(list)) return list;
+  const both = clash(list, from) && clash(list, to);
+  for (const x of list) if (x.exerciseId === from) x.exerciseId = to;
+  if (!both) return list;
+  const first = list.find((x) => x.exerciseId === to);
+  return list.filter((x) => {
+    if (x === first || x.exerciseId !== to) return true;
+    join(first, x);
+    return false;
+  });
+}
+
+const joinSets = (a, b) => (a.sets = [...(a.sets ?? []), ...(b.sets ?? [])]);
+const plain = (name) => String(name).trim().toLowerCase();
+function joinItems(a, b) {
+  const { id, sets } = a;
+  if ((b.updatedAt ?? 0) > (a.updatedAt ?? 0)) Object.assign(a, b, { id });
+  a.sets = (Number(sets) || 0) + (Number(b.sets) || 0) || 3;
+}
+
+// Doppelte eigene Übungen mit der vorgefertigten zusammenlegen: Verlauf, Pläne, laufendes Training, Gewichtsschritt.
+// Ist eine der beiden umbenannt, bleiben beide stehen, sie können ein anderes Gerät meinen. Liefert die Zahl der Zusammenlegungen.
+export function mergeDuplicates(data) {
+  let n = 0;
+  const moved = new Map();
+  for (const [from, name, to] of DUPLICATES) {
+    const old = data.exercises?.find((e) => e.id === from);
+    const d = defaultExercises.find((e) => e.id === to);
+    let target = data.exercises?.find((e) => e.id === to);
+    if (!old || plain(old.name) !== name || (target && plain(target.name) !== plain(d.name))) continue;
+    if (!target) {
+      target = { ...d, secondary: [...d.secondary] };
+      data.exercises.push(target);
+    }
+    if (old.step > 0 && (old.step !== 2.5 || !(target.step > 0))) target.step = old.step;
+    for (const p of data.plans ?? []) for (const t of p.days ?? []) {
+      t.items = rename(t.items, from, to, (a, b) => {
+        moved.set(b.id, a.id);
+        joinItems(a, b);
+      });
+    }
+    for (const w of data.workouts ?? []) w.entries = rename(w.entries, from, to, joinSets);
+    if (data.active) data.active.entries = rename(data.active.entries, from, to, joinSets);
+    data.exercises = data.exercises.filter((e) => e !== old);
+    n++;
+  }
+  // Das laufende Training zeigt sonst auf einen weggefallenen Planeintrag
+  for (const en of data.active?.entries ?? []) if (moved.has(en.itemId)) en.itemId = moved.get(en.itemId);
+  return n;
+}
+
+// Stand vor der Zusammenlegung, in den Einstellungen als Datei abrufbar
+const BEFORE = 'training.v1.vorher';
+export const beforeMerge = () => localStorage.getItem(BEFORE);
+
+let merged = false;
+
+// Erst sichern, dann umstellen. Ohne Sicherung bleibt alles, wie es ist.
+function mergeSafely(data, raw) {
+  try {
+    const copy = JSON.parse(raw);
+    if (!mergeDuplicates(copy)) return data;
+    if (!beforeMerge()) localStorage.setItem(BEFORE, raw);
+    merged = true;
+    return copy;
+  } catch (e) {
+    console.error('Zusammenlegen fehlgeschlagen', e);
+    return data;
+  }
+}
 
 // Erster Start: Übungsliste und ein leerer Plan. Eigene Daten kommen per Sicherungsdatei.
 function seed() {
@@ -80,19 +188,34 @@ function seed() {
 }
 
 function load() {
+  const raw = localStorage.getItem(KEY);
   try {
-    const raw = localStorage.getItem(KEY);
     if (raw) {
-      const data = JSON.parse(raw);
-      if (data && data.version === VERSION) return data;
+      let data = JSON.parse(raw);
+      if (data && data.version === VERSION) {
+        data = mergeSafely(data, raw);
+        data.settings ??= { lastBackup: null };
+        addMissing(data);
+        return data;
+      }
     }
   } catch (e) {
     console.error('Laden fehlgeschlagen', e);
+  }
+  // Unlesbare Daten aufheben, bevor der leere Startstand sie überschreibt
+  try {
+    if (raw) localStorage.setItem('training.v1.unlesbar', raw);
+  } catch (e) {
+    console.error('Aufheben fehlgeschlagen', e);
   }
   return seed();
 }
 
 export const state = load();
+
+// Wird nach jedem Speichern aufgerufen (Abgleich mit Claude)
+let flushed = () => {};
+export const onFlush = (fn) => (flushed = fn);
 
 let timer = null;
 export function save() {
@@ -106,12 +229,14 @@ export function flush() {
   } catch (e) {
     console.error('Speichern fehlgeschlagen', e);
   }
+  flushed();
 }
 addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
 
 // Beim ersten Start sofort sichern, damit Startdaten erhalten bleiben
-if (!localStorage.getItem(KEY)) flush();
+// und eine Zusammenlegung nicht bei jedem Start neu läuft
+if (!localStorage.getItem(KEY) || merged) flush();
 
 // Daten dauerhaft halten, soweit der Browser das erlaubt
 navigator.storage?.persist?.().catch(() => {});
@@ -120,8 +245,16 @@ export function replaceAll(data) {
   if (!data || data.version !== VERSION || !Array.isArray(data.workouts) || !Array.isArray(data.plans)) {
     throw new Error('Die Datei ist keine gültige Sicherung dieser App.');
   }
+  // Erst vollständig vorbereiten: ist die Datei beschädigt, bleibt der aktuelle Stand unangetastet
+  const next = structuredClone(data);
+  next.settings ??= { lastBackup: null };
+  mergeDuplicates(next);
+  addMissing(next);
+  // Eine bestehende Claude Verbindung überlebt das Einspielen, eine aus der Datei wird nie eingeschaltet
+  const { claude, claudePending } = state.settings;
+  Object.assign(next.settings, { claude, claudePending });
   for (const k of Object.keys(state)) delete state[k];
-  Object.assign(state, data);
+  Object.assign(state, next);
   flush();
 }
 

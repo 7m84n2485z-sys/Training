@@ -452,6 +452,51 @@ input.num:focus { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px 
 .summary-badge svg { width: 34px; height: 34px; }
 .check-row input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
 
+/* Infobereich und Gerätezeichnungen */
+.item-tools { align-items: center; flex: none; }
+.pick-row { display: flex; align-items: center; position: relative; padding-right: 8px; }
+.pick-row .row { flex: 1; min-width: 0; }
+.pick-row + .pick-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 0.5px solid var(--sep); }
+.proposal .row-title { display: flex; align-items: center; gap: 8px; }
+.proposal .row-title svg { color: var(--accent); }
+.proposal-note { margin: 0 4px 16px; }
+.info-text { margin: 6px 0 0; font-size: 15px; }
+.info-list { margin: 8px 0 0; padding-left: 22px; font-size: 15px; }
+.info-list li { margin-bottom: 6px; }
+.info-list li::marker { color: var(--accent-ink); font-weight: 600; }
+.machine-card { padding: 10px; }
+.machine {
+  display: block; width: 100%; height: auto;
+  --m-frame: #6e6e76; --m-pad: #2f2f35; --m-body: #c9ccd4; --m-arm: #b2b6c0; --m-plate: #8e8e96;
+}
+.machine path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.machine .m-frame { stroke: var(--m-frame); stroke-width: 7; }
+.machine .m-lever { stroke-width: 8; }
+.machine .m-plate-foot { stroke: var(--m-pad); stroke-width: 11; }
+.machine .m-pad { stroke: var(--m-pad); stroke-width: 15; }
+.machine .m-roll { stroke-width: 24; }
+.machine .m-wide { stroke-width: 40; }
+.machine .m-weight { stroke: var(--m-pad); stroke-width: 8; }
+.machine .m-disc { fill: var(--m-pad); }
+.machine .m-body { stroke: var(--m-body); stroke-width: 19; }
+.machine .m-arm { stroke: var(--m-arm); stroke-width: 11; }
+.machine .m-head { fill: var(--m-body); }
+.machine .m-grip { stroke: var(--accent); stroke-width: 7; }
+.machine .m-cable, .machine .m-rail { stroke: var(--m-frame); stroke-width: 2.5; }
+.machine .m-plate { fill: var(--m-plate); }
+.machine .m-pin { fill: var(--accent); }
+.machine .m-pivot { fill: var(--sheet-card); stroke: var(--m-frame); stroke-width: 4; }
+.machine .m-floor { stroke: var(--sep); stroke-width: 2; }
+.machine .m-arrow { stroke: var(--accent); stroke-width: 5; }
+.machine .m-tip { fill: var(--accent); }
+.machine.m-white { --m-frame: #d9dade; --m-plate: #aeb0b8; }
+.machine.m-black { --m-frame: #1c1c20; --m-pad: #55555d; }
+@media (prefers-color-scheme: dark) {
+  .machine { --m-frame: #9a9aa3; --m-pad: #5a5a63; --m-body: #dfe2ea; --m-arm: #c3c7d1; --m-plate: #7b7b85; }
+  .machine.m-white { --m-frame: #f4f4f6; --m-plate: #b9bbc3; }
+  .machine.m-black { --m-frame: #08080a; --m-pad: #6a6a73; }
+}
+
 /* Toast */
 .toast {
   position: fixed; z-index: 60; left: 50%; top: calc(12px + var(--safe-t)); transform: translate(-50%, -150%);

@@ -7,6 +7,14 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { sendPush } from './webpush.js';
+import { ClaudeStore, bearer, hashKey } from './claude-store.js';
+import { cleanSnapshot } from './training-data.js';
+import { handleMcp } from './mcp.js';
+
+export { ClaudeStore };
+
+// Ein Wert im Speicher darf höchstens 2 MB groß sein
+const MAX_SYNC = 1_900_000;
 
 const REMIND_MS = 30 * 60000;
 const END_MS = 35 * 60000;
@@ -32,17 +40,21 @@ const MESSAGES = {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === '/mcp') return handleMcp(req, env);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     // Nur Anfragen aus der App selbst annehmen
     if (req.method !== 'POST') return new Response('Training Erinnerung', { status: 405 });
     if (req.headers.get('Origin') !== url.origin) return new Response('Nicht erlaubt', { status: 403 });
 
+    const text = await req.text();
+    if (new TextEncoder().encode(text).length > MAX_SYNC) return new Response('Zu viele Daten', { status: 413 });
     let body;
     try {
-      body = JSON.parse(await req.text());
+      body = JSON.parse(text);
     } catch {
       return new Response('Ungültige Anfrage', { status: 400 });
     }
+    if (url.pathname.startsWith('/api/claude/')) return claudeApi(req, env, url.pathname.slice(12), body);
     const sub = body.subscription;
     if (!validSubscription(sub)) return new Response('Ungültige Push Adresse', { status: 400 });
 
@@ -57,6 +69,32 @@ export default {
     return new Response('ok', {});
   },
 };
+
+// Abgleich zwischen App und Claude Speicher
+async function claudeApi(req, env, path, body) {
+  const key = bearer(req);
+  if (!key) return new Response('Schlüssel fehlt', { status: 401 });
+  const hash = await hashKey(key);
+  const store = env.CLAUDE.get(env.CLAUDE.idFromName('main'));
+  const denied = () => new Response('Schlüssel passt nicht', { status: 403 });
+  const reply = (res) => (!res ? denied() : res.gone ? new Response('Keine Verbindung', { status: 410 }) : Response.json(res));
+
+  if (path === 'sync') {
+    let snapshot = null;
+    try {
+      if (body?.data) snapshot = cleanSnapshot(body.data);
+    } catch {
+      return new Response('Ungültige Daten', { status: 400 });
+    }
+    return reply(await store.sync(hash, snapshot, body?.claim === true));
+  }
+  if (path === 'answer') {
+    if (!['angenommen', 'abgelehnt'].includes(body?.status)) return new Response('Ungültige Antwort', { status: 400 });
+    return reply(await store.answer(hash, body.id, body.status));
+  }
+  if (path === 'remove') return (await store.remove(hash)) ? Response.json({ ok: true }) : denied();
+  return new Response('Unbekannt', { status: 404 });
+}
 
 export class Reminder extends DurableObject {
   async schedule(sub, last) {

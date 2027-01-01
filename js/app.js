@@ -1,13 +1,14 @@
 // Einstieg: Navigation, Tab Leiste, Ereignisse
 
 import { state } from './store.js';
-import { icon, esc, fmtClock } from './ui.js';
+import { icon, esc, fmtClock, toast } from './ui.js';
 import * as plans from './views/plans.js';
 import * as train from './views/train.js';
 import * as stats from './views/stats.js';
 import * as settings from './views/settings.js';
 import { checkIdle } from './views/train.js';
 import { sync, idleMs, REMIND_MIN } from './reminder.js';
+import { startClaude, onClaudeChange } from './claude.js';
 
 const TABS = [
   { id: 'plans', label: 'Pläne', icon: icon.plans },
@@ -162,6 +163,12 @@ addEventListener('resize', () => {
 if (location.hash === '#stats' || location.hash === '#plans') nav.tab = location.hash.slice(1);
 render();
 checkIdle();
+
+onClaudeChange((fresh) => {
+  plans.updateProposals();
+  if (fresh) toast('Neuer Planvorschlag unter Pläne');
+});
+startClaude();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker', e));

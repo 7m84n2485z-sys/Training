@@ -1,6 +1,6 @@
 // Offline Betrieb: App Dateien liegen im Cache, Updates kommen im Hintergrund
 
-const CACHE = 'training-v3';
+const CACHE = 'training-v4';
 const FILES = [
   './',
   'index.html',
@@ -13,6 +13,10 @@ const FILES = [
   'js/charts.js',
   'js/picker.js',
   'js/reminder.js',
+  'js/claude.js',
+  'js/info.js',
+  'js/exercise-info.js',
+  'js/machines.js',
   'js/views/plans.js',
   'js/views/train.js',
   'js/views/stats.js',

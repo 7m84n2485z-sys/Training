@@ -6,6 +6,7 @@ import { recommend, history, personalRecords, workoutStats, sessionStats } from 
 import { pickExercise } from '../picker.js';
 import { touch, sync, cancel, lastActivity, idleMs, pushSupported, pushEnabled, isStandalone, enablePush, REMIND_MIN, END_MIN, isOldHome, NEW_HOME } from '../reminder.js';
 import { exportData } from './settings.js';
+import { infoButton } from '../info.js';
 import { go, render, back } from '../app.js';
 
 const REC_ICON = { increase: icon.arrowUp, decrease: icon.arrowDown, comeback: icon.info, plan: icon.edit, start: icon.flame, hold: icon.arrowUp };
@@ -123,7 +124,8 @@ function entryCard(en, ei) {
     <div class="item-head">
       <div><div class="row-title">${esc(ex?.name ?? 'Übung')}</div>
       <div class="row-sub">${muscleName(ex?.muscle)} · Ziel ${en.repMin} bis ${en.repMax} Wdh.</div></div>
-      <button class="icon-btn danger" data-act="removeEntry" data-e="${ei}" aria-label="Übung entfernen">${icon.trash}</button>
+      <div class="item-tools">${infoButton(en.exerciseId)}
+      <button class="icon-btn danger" data-act="removeEntry" data-e="${ei}" aria-label="Übung entfernen">${icon.trash}</button></div>
     </div>
     <div class="rec rec-${en.rec.type}">${REC_ICON[en.rec.type] ?? icon.info}<div><b>${esc(en.rec.short)}</b> ${esc(en.rec.text)}</div></div>
     <div class="last">${esc(lastText(en.exerciseId))}</div>

@@ -2,6 +2,7 @@
 
 import { state, save, uid, exercise, MUSCLES, muscleName } from './store.js';
 import { sheet, esc, icon, numInput, parseNum } from './ui.js';
+import { infoButton } from './info.js';
 
 const muscleOptions = (sel) => MUSCLES.map((m) => `<option value="${m.id}"${m.id === sel ? ' selected' : ''}>${m.name}</option>`).join('');
 
@@ -30,7 +31,7 @@ export function pickExercise(onPick, { exclude = [] } = {}) {
             .sort((a, b) => (b.custom - a.custom) || a.name.localeCompare(b.name, 'de'));
           list.innerHTML = items.length
             ? `<div class="group">${items
-                .map((e) => `<button class="row" data-pick="${e.id}"><div class="row-main"><div>${esc(e.name)}</div><div class="row-sub">${muscleName(e.muscle)}${e.custom ? ' · eigene' : ''}</div></div>${exclude.includes(e.id) ? '<span class="pill">im Plan</span>' : icon.plus}</button>`)
+                .map((e) => `<div class="pick-row"><button class="row" data-pick="${e.id}"><div class="row-main"><div>${esc(e.name)}</div><div class="row-sub">${muscleName(e.muscle)}${e.custom ? ' · eigene' : ''}</div></div>${exclude.includes(e.id) ? '<span class="pill">im Plan</span>' : icon.plus}</button>${infoButton(e.id)}</div>`)
                 .join('')}</div>`
             : `<p class="muted center pad">Keine Übung gefunden. Lege sie unten als eigene Übung an.</p>`;
         };

@@ -1,6 +1,6 @@
 # Training: App und Erinnerungsserver als ein Cloudflare Worker
 # Die App Dateien kommen als statische Dateien aus diesem Ordner (siehe .assetsignore),
-# nur /api/* läuft durch den Server Code in push/src.
+# nur /api/* und /mcp laufen durch den Server Code in push/src.
 # Geheimer Schlüssel: npx wrangler secret put VAPID_PRIVATE_JWK (liegt außerhalb des Repositorys)
 name = "training"
 main = "push/src/index.js"
@@ -10,7 +10,7 @@ workers_dev = true
 [assets]
 directory = "."
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/mcp"]
 
 [vars]
 VAPID_PUBLIC = "BEkunK64AzzCyfI0MTUOcZUCPaTzutzbN-qQrqvOP6b_hPlYPx8-6km7D5FVISnyB78HqCCkvqt6P987jdNBaiY"
@@ -23,3 +23,12 @@ class_name = "Reminder"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Reminder"]
+
+# Kopie der Trainingsdaten für Claude
+[[durable_objects.bindings]]
+name = "CLAUDE"
+class_name = "ClaudeStore"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ClaudeStore"]
